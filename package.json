@@ -1,0 +1,17 @@
+{
+  "name": "opencode-file-download",
+  "version": "1.0.0",
+  "license": "MIT",
+  "repository": "https://github.com/iBoundless/opencode-file-download",
+  "type": "module",
+  "exports": { "./gui-experimental": "./gui/plugin.toml" },
+  "files": ["gui"],
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc -p gui --noEmit"
+  },
+  "devDependencies": {
+    "@opencode/plugin": "2.6.4",
+    "typescript": "5.9.3"
+  }
+}
