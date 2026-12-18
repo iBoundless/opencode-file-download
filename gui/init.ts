@@ -74,14 +74,22 @@ export default plugin.defineWindow(ctx => {
     id: "download-tab",
     at: "session.panel.end",
     render(view, props) {
-      if (!props.sessionId || !visibleFiles(props.sessionId).length) return null
+      if (!props.sessionId) return null
       const key = `download-tab-${props.pane}`
-      const version = JSON.stringify([props.server, props.sessionId, props.directory, changed.Version()])
+      const version = JSON.stringify([props.sessionId, changed.Version()])
       return view.Memo(key, version, () => ui.button({
         key, icon: "download", size: "small", variant: "ghost",
+        text: busy ? "Подождите..." : "Сохранить как…",
         label: "Скачать файл сессии", help: busy ? "Подождите..." : "Выбрать файл сессии для скачивания",
         disabled: busy,
-        onPress: view.Handler(() => save(props, key)),
+        onPress: view.Handler(() => {
+          const route = app.Route()
+          if (route.kind !== "session" || route.sessionId !== props.sessionId || !route.server || !route.directory) {
+            toast.Error("Не удалось определить активный проект. Откройте файл заново.")
+            return
+          }
+          return save(route, key)
+        }),
       }))
     },
   })

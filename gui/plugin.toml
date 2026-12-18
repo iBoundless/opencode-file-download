@@ -1,7 +1,7 @@
 id = "opencode-file-download"
 name = "Скачать файл"
 description = "Сохранение открытых файлов любого формата из текущего проекта на компьютер"
-version = "1.1.0"
+version = "1.1.1"
 contract = "1.22"
 entry = "init.ts"
 capabilities = ["workspace-write"]

@@ -65,6 +65,14 @@ test("multiple visible tabs require explicit selection; cancellation and stale s
   assert.deepEqual(h.reads, ["b/x.txt"])
 })
 
+test("session action stays discoverable and explains missing file tabs", async () => {
+  const h = host()
+  assert.equal(h.button?.text, "Сохранить как…")
+  await h.button.onPress()
+  assert.deepEqual(h.messages, ["Откройте файл для скачивания"])
+  assert.deepEqual(h.reads, [])
+})
+
 test("never guesses an inactive tab or reads outside the project", async () => {
   for (const path of ["../x", "/work2/y", "a/../../z"]) {
     const h = host(path)
