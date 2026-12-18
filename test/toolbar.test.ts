@@ -32,7 +32,7 @@ function host(...paths: string[]) {
       async SaveFileAsAsync(name) { saved.push(name); return true },
     },
     Toast: { Error: text => messages.push(text), Info: text => messages.push(text), Success: text => messages.push(text) },
-    Menu: { OpenAsync: async spec => spec.items[1].id },
+    Menu: { OpenAsync: async spec => spec.items.at(-1).id },
   }
   let slot
   setup({
@@ -76,10 +76,36 @@ test("never guesses an inactive tab or reads outside the project", async () => {
   assert.deepEqual(h.reads, [])
 })
 
+test("a single visible file still requires selection before reading", async () => {
+  const h = host("reports/a.pdf")
+  let paths = []
+  h.services.Menu.OpenAsync = async spec => {
+    paths = spec.items.map(item => item.title)
+    return null
+  }
+  await h.button.onPress()
+  assert.deepEqual(paths, ["reports/a.pdf"])
+  assert.deepEqual(h.reads, [])
+})
+
+test("no notification in another project when save dialog returns", async () => {
+  const h = host("code.bsl")
+  h.services.Workspace.SaveFileAsAsync = async () => {
+    h.route.directory = "/other"
+    return true
+  }
+  await h.button.onPress()
+  assert.deepEqual(h.reads, ["code.bsl"])
+  assert.deepEqual(h.messages, [])
+})
+
 test("navigation during toolbar download prevents saving", async () => {
   const h = host("code.bsl")
   const pending = h.button.onPress()
+  await Promise.resolve()
   h.route.server = "other"
   await pending
+  assert.deepEqual(h.reads, ["code.bsl"])
   assert.deepEqual(h.saved, [])
+  assert.deepEqual(h.messages, [])
 })

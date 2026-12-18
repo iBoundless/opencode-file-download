@@ -28,11 +28,12 @@ export default plugin.defineWindow(ctx => {
     if (busy) return
     const { directory, sessionId, server: origin } = source
     const started = navigation
-    const isCurrent = () => {
+    const sameSession = () => {
       const route = app.Route()
-      return started === navigation && server.IsLive() && !!origin && route.server === origin
+      return started === navigation && !!origin && route.server === origin
         && route.directory === directory && route.sessionId === sessionId && route.kind === "session"
     }
+    const isCurrent = () => sameSession() && server.IsLive()
     busy = true
     result = { key, message: "", size: "" }
     changed.Fire()
@@ -42,17 +43,15 @@ export default plugin.defineWindow(ctx => {
       if (path === undefined) {
         const files = visibleFiles(sessionId)
         if (!files.length) throw new Error("Откройте файл для скачивания")
-        path = files[0]
-        if (files.length > 1) {
-          const selected = await ctx.GetService("Menu").OpenAsync({
-            anchorKey: key,
-            items: files.map((title, i) => ({ id: String(i), title })),
-          })
-          if (selected == null) return
-          path = files[Number(selected)]
-          if (!path || !isCurrent() || !visibleFiles(sessionId).includes(path))
-            throw new Error("Выбранная вкладка уже закрыта или скрыта")
-        }
+        // Each pane has a button, but Rune reports visible files for the whole session.
+        const selected = await ctx.GetService("Menu").OpenAsync({
+          anchorKey: key,
+          items: files.map((title, i) => ({ id: String(i), title })),
+        })
+        if (selected == null) return
+        path = files[Number(selected)]
+        if (!path || !isCurrent() || !visibleFiles(sessionId).includes(path))
+          throw new Error("Выбранная вкладка уже закрыта или скрыта")
       }
       const prefix = directory.endsWith("/") ? directory : directory + "/"
       const relative = path.startsWith(prefix) ? path.slice(prefix.length) : path
@@ -61,10 +60,10 @@ export default plugin.defineWindow(ctx => {
         changed.Fire()
       })
       result.message = saved ? "Файл сохранён" : "Файл не сохранён"
-      if (!viewerPath) toast.Info(result.message, relative)
+      if (!viewerPath && sameSession()) toast.Info(result.message, relative)
     } catch (error) {
       result.message = error instanceof Error ? error.message : "Ошибка скачивания"
-      if (!viewerPath) toast.Error(result.message)
+      if (!viewerPath && sameSession()) toast.Error(result.message)
     } finally {
       busy = false
       changed.Fire()
@@ -80,7 +79,7 @@ export default plugin.defineWindow(ctx => {
       const version = JSON.stringify([props.server, props.sessionId, props.directory, changed.Version()])
       return view.Memo(key, version, () => ui.button({
         key, icon: "download", size: "small", variant: "ghost",
-        label: "Скачать файл", help: busy ? "Подождите..." : "Скачать открытый файл",
+        label: "Скачать файл сессии", help: busy ? "Подождите..." : "Выбрать файл сессии для скачивания",
         disabled: busy,
         onPress: view.Handler(() => save(props, key)),
       }))
