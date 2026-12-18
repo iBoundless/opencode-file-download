@@ -82,6 +82,7 @@ test("one button on reopen, double click and navigation cannot save stale data",
     }
     const viewers: any[] = []
     setup({
+      AddSlot() {},
       GetService: key => services[key], AddFileViewer: viewer => viewers.push(viewer),
       CreateSignal: () => ({ Fire() {}, Version: () => 0 }),
     })
