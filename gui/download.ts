@@ -8,7 +8,17 @@ export async function download(
     throw new Error("Некорректный путь файла")
   }
   if (!isCurrent()) throw new Error("Откройте файл в активном проекте")
-  const bytes = await workspace.ReadBytesAsync(path)
+  // Only bound the read. The user can keep the native save dialog open indefinitely.
+  let timer: number | undefined
+  let bytes: Uint8Array | null
+  try {
+    bytes = await new Promise<Uint8Array | null>((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error("Нет ответа за 60 секунд. Проверьте соединение.")), 60000)
+      workspace.ReadBytesAsync(path).then(resolve, reject)
+    })
+  } finally {
+    clearTimeout(timer)
+  }
   if (!isCurrent()) throw new Error("Проект или сессия изменились")
   if (bytes == null) throw new Error("Файл недоступен. Проверьте соединение и размер (до 32 МиБ).")
   onSize?.(bytes.byteLength)

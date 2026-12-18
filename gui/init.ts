@@ -16,6 +16,8 @@ export default plugin.defineWindow(ctx => {
 
   const layout = ctx.GetService("Layout")
   const toast = ctx.GetService("Toast")
+  const dialog = ctx.GetService("Dialog")
+  let stage = ""
 
   function visibleFiles(sessionId: string) {
     // Rune stores raw paths, not percent-encoded URLs. Skip file:open and hidden tabs.
@@ -24,7 +26,7 @@ export default plugin.defineWindow(ctx => {
     ).map(tab => tab.slice(7))
   }
 
-  async function save(source: Source, key: string, viewerPath?: string) {
+  async function save(source: Source, key: string, path: string, fromToolbar = false) {
     if (busy) return
     const { directory, sessionId, server: origin } = source
     const started = navigation
@@ -35,40 +37,52 @@ export default plugin.defineWindow(ctx => {
     }
     const isCurrent = () => sameSession() && server.IsLive()
     busy = true
+    stage = "Чтение файла..."
     result = { key, message: "", size: "" }
     changed.Fire()
     try {
       if (!sessionId || !directory || !isCurrent()) throw new Error("Откройте файл в активном проекте")
-      let path = viewerPath
-      if (path === undefined) {
-        const files = visibleFiles(sessionId)
-        if (!files.length) throw new Error("Откройте файл для скачивания")
-        // Each pane has a button, but Rune reports visible files for the whole session.
-        const selected = await ctx.GetService("Menu").OpenAsync({
-          anchorKey: key,
-          items: files.map((title, i) => ({ id: String(i), title })),
-        })
-        if (selected == null) return
-        path = files[Number(selected)]
-        if (!path || !isCurrent() || !visibleFiles(sessionId).includes(path))
-          throw new Error("Выбранная вкладка уже закрыта или скрыта")
-      }
       const prefix = directory.endsWith("/") ? directory : directory + "/"
       const relative = path.startsWith(prefix) ? path.slice(prefix.length) : path
       const saved = await download(relative, workspace, isCurrent, bytes => {
+        stage = "Сохранение..."
         result.size = bytes + " Б"
         changed.Fire()
       })
       result.message = saved ? "Файл сохранён" : "Файл не сохранён"
-      if (!viewerPath && sameSession()) toast.Info(result.message, relative)
+      if (fromToolbar && sameSession()) toast.Info(result.message, relative)
     } catch (error) {
       result.message = error instanceof Error ? error.message : "Ошибка скачивания"
-      if (!viewerPath && sameSession()) toast.Error(result.message)
+      if (fromToolbar && sameSession()) toast.Error(result.message)
     } finally {
       busy = false
       changed.Fire()
     }
   }
+
+  ctx.AddDialog<{ files: string[], source: Source, generation: number }>({
+    id: "choose-file",
+    title: "Какой файл сохранить?",
+    render(view, { data }) {
+      if (!data) return null
+      const { source, files, generation } = data
+      return ui.col({ pad: 16, gap: 8 }, [
+        ...files.map(path => ui.button({
+          text: path,
+          onPress: view.Handler(() => {
+            dialog.Close()
+            if (generation !== navigation || !source.sessionId) return
+            if (!visibleFiles(source.sessionId).includes(path)) {
+              toast.Error("Выбранная вкладка уже закрыта или скрыта")
+              return
+            }
+            return save(source, "toolbar", path, true)
+          }),
+        })),
+        ui.button({ text: "Отмена", onPress: view.Handler(() => dialog.Close()) }),
+      ])
+    },
+  })
 
   ctx.AddSlot({
     id: "download-tab",
@@ -76,19 +90,25 @@ export default plugin.defineWindow(ctx => {
     render(view, props) {
       if (!props.sessionId) return null
       const key = `download-tab-${props.pane}`
-      const version = JSON.stringify([props.sessionId, changed.Version()])
+      const shown = visibleFiles(props.sessionId)
+      const version = JSON.stringify([props.sessionId, changed.Version(), shown])
       return view.Memo(key, version, () => ui.button({
         key, icon: "download", size: "small", variant: "ghost",
-        text: busy ? "Подождите..." : "Сохранить как…",
-        label: "Скачать файл сессии", help: busy ? "Подождите..." : "Выбрать файл сессии для скачивания",
+        text: busy ? stage : "Сохранить как…",
+        label: "Скачать файл сессии", help: shown.length === 1 ? shown[0] : "Выбрать файл сессии для скачивания",
         disabled: busy,
         onPress: view.Handler(() => {
           const route = app.Route()
-          if (route.kind !== "session" || route.sessionId !== props.sessionId || !route.server || !route.directory) {
+          if (route.kind !== "session" || !route.sessionId || route.sessionId !== props.sessionId || !route.server || !route.directory) {
             toast.Error("Не удалось определить активный проект. Откройте файл заново.")
             return
           }
-          return save(route, key)
+          if (busy) return
+          const files = visibleFiles(route.sessionId)
+          if (!files.length) return toast.Error("Откройте файл для скачивания")
+          if (files.length === 1 && shown.length === 1 && files[0] === shown[0])
+            return save(route, key, files[0], true)
+          dialog.Open("choose-file", { files, source: route, generation: navigation })
         }),
       }))
     },
@@ -108,7 +128,7 @@ export default plugin.defineWindow(ctx => {
         ui.text(path.split("/").pop() ?? path, { weight: "semibold" }),
         ui.text("Двоичный файл · " + (result.key === key && result.size || "лимит 32 МиБ"), { color: "text-weak" }),
         ui.button({
-          text: busy ? "Подождите..." : "Скачать файл",
+          text: busy ? stage : "Скачать файл",
           disabled: busy,
           onPress: view.Handler(() => save({ server: origin, sessionId, directory }, key, path)),
         }),
